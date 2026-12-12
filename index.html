@@ -567,7 +567,8 @@ function applyShared(p){
   if(!p){ try{ const u=new URLSearchParams(location.search); p=u.get("startapp")||u.get("tgWebAppStartParam")||u.get("calc"); }catch(e){} }
   if(p) applyShared(p);
 })();
-$("share").onclick=()=>{
+// Старый способ: ссылка через t.me/share/url (большая карточка). Запасной — если бот не подготовил сообщение.
+function shareLink(){
   const d=lastCalc; if(!d) return;
   const link=APP_LINK+"?startapp="+sharePayload();
   const how = st.cash ? " наличными" : d.to==="THB" ? " переводом на счёт" : "";
@@ -577,7 +578,32 @@ $("share").onclick=()=>{
   if(tg&&tg.initData&&tg.openTelegramLink){ try{ tg.openTelegramLink(tgShare); return; }catch(e){} }
   if(navigator.share){ navigator.share({text, url:link}).catch(()=>{}); return; }
   location.href=tgShare;
+}
+// Новый способ (Telegram 8.0+): бот готовит короткое сообщение с одной зелёной кнопкой, Telegram открывает выбор чата.
+let shareBusy=false, shareFallback=false;
+function shareFail(){
+  shareFallback=true; const b=$("share"); b.textContent="↗ Поделиться ссылкой"; b.disabled=false; shareBusy=false;
+}
+$("share").onclick=()=>{
+  const d=lastCalc; if(!d||shareBusy) return;
+  const tg=window.Telegram&&window.Telegram.WebApp;
+  const can = !shareFallback && tg && tg.initData && typeof tg.shareMessage==="function" && tg.isVersionAtLeast && tg.isVersionAtLeast("8.0");
+  if(!can){ shareLink(); return; }
+  // курс так же, как в строке «Курс:» калькулятора
+  const valFrom=1/buyCost(d.from), valTo=1/payPrice(d.to);
+  let rb,rq,rv; if(valTo>=valFrom){rb=d.to;rq=d.from;rv=d.give/d.net;} else {rb=d.from;rq=d.to;rv=d.net/d.give;}
+  const q=new URLSearchParams({share:"1",p:sharePayload(),f:d.from,t:d.to,g:String(d.give),n:String(d.net),c:st.cash?"1":"0",
+    rb,rq,rv:String(rv),rd:String(rateDigits(rv)),init:tg.initData});
+  const b=$("share"), label=b.textContent; shareBusy=true; b.disabled=true; b.textContent="Готовлю сообщение…";
+  const ctl=window.AbortController?new AbortController():null; const tm=setTimeout(()=>{ if(ctl) ctl.abort(); },15000);
+  fetch(QUOTES_URL+"?"+q.toString(),{cache:"no-store",signal:ctl?ctl.signal:undefined}).then(r=>r.json()).then(j=>{
+    clearTimeout(tm);
+    if(!(j&&j.ok&&j.id)) return shareFail();
+    shareBusy=false; b.disabled=false; b.textContent=label;
+    try{ tg.shareMessage(j.id,()=>{}); }catch(e){ shareFail(); }
+  }).catch(()=>{ clearTimeout(tm); shareFail(); });
 };
+try{ const tg=window.Telegram&&window.Telegram.WebApp; if(tg&&tg.onEvent) tg.onEvent("shareMessageFailed",e=>{ if(!(e&&e.error==="USER_DECLINED")) shareFail(); }); }catch(e){}
 sync();
 function setFoot(){
   const f=$("foot");
