@@ -95,7 +95,8 @@ input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible,su
 .hint{font-size:13.5px;color:var(--accent);font-weight:600}
 .note{font-size:13.5px;background:var(--warn-bg);color:var(--warn);border-radius:12px;padding:10px 12px}
 .promo{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:14px}
-.share{align-self:center;font:inherit;font-size:12px;font-weight:600;color:var(--accent);background:transparent;border:1px solid var(--line);border-radius:999px;padding:4px 10px;cursor:pointer;margin-top:-6px}
+.shares{align-self:center;display:flex;gap:8px;margin-top:-6px}.shares[hidden]{display:none}
+.share{font:inherit;font-size:12px;font-weight:600;color:var(--accent);background:transparent;border:1px solid var(--line);border-radius:999px;padding:4px 10px;cursor:pointer}
 .cta{display:block;text-align:center;text-decoration:none;background:var(--accent);color:var(--accent-fg);font-weight:700;border-radius:14px;padding:14px}
 .btns2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .btn2{display:flex;align-items:center;justify-content:center;min-width:0;text-align:center;min-height:44px;box-sizing:border-box;padding:12px 6px;border:1.5px solid var(--accent);border-radius:12px;color:var(--accent);font-weight:700;font-size:14px;text-decoration:none;line-height:1.2;white-space:normal;overflow:visible;text-overflow:clip}
@@ -201,7 +202,7 @@ summary{cursor:pointer;font-weight:600;font-size:14px}
       <div class="big" id="big">—</div>
       <div class="rate" id="rate"></div>
     </div>
-    <button type="button" class="share" id="share" hidden>↗ Поделиться расчётом</button>
+    <div class="shares" id="shares" hidden><button type="button" class="share" id="copy">📋 Копировать расчёт</button><button type="button" class="share" id="share">↗ Поделиться</button></div>
     <div class="note promo" id="promo" hidden><div id="hint" hidden></div><div id="hint2" hidden></div></div>
     <div class="note" id="note" hidden></div>
     <a class="cta" id="cta" href="https://t.me/goahouserent" target="_blank" rel="noopener">Оформить обмен в Telegram</a>
@@ -514,7 +515,7 @@ function update(){
 let reqText="";
 let lastCalc=null;
 function setCta(d){
-  lastCalc=d; $("share").hidden=!d;
+  lastCalc=d; $("shares").hidden=!d;
   if(!d){reqText="";$("cta").href="https://t.me/goahouserent";return;}
   const how = st.cash ? "наличными 💵" : d.to==="THB" ? "переводом на счёт 🏦" : "переводом 🏦";
   reqText=`Здравствуйте! Хочу обменять ${fmtAmt(d.give,d.from)} → ${fmtAmt(d.net,d.to)}.\nПолучить ${d.to} — ${how}.\nРасчёт из калькулятора Magic Exchange.`;
@@ -604,6 +605,50 @@ $("share").onclick=()=>{
   }).catch(()=>{ clearTimeout(tm); shareFail(); });
 };
 try{ const tg=window.Telegram&&window.Telegram.WebApp; if(tg&&tg.onEvent) tg.onEvent("shareMessageFailed",e=>{ if(!(e&&e.error==="USER_DECLINED")) shareFail(); }); }catch(e){}
+// «Копировать расчёт»: тот же текст, что у сообщения бота; ссылка спрятана в слова «💹 Открыть в калькуляторе».
+function shareNumTxt(v,dec,keep){ let t=Number(v).toFixed(dec); let [i,f]=t.split("."); i=i.replace(/\B(?=(\d{3})+(?!\d))/g," "); if(f&&!keep) f=f.replace(/0+$/,""); return f?i+","+f:i; }
+function shareAmtTxt(v,c){ return c==="THB" ? shareNumTxt(Math.round(v),0)+" ฿" : shareNumTxt(Math.round(v*100)/100,2)+" "+c; }
+function calcCopyTexts(){
+  const d=lastCalc; if(!d) return null;
+  const link=APP_LINK+"?startapp="+sharePayload();
+  const how = st.cash ? " наличными" : d.to==="THB" ? " переводом на счёт" : " переводом";
+  const valFrom=1/buyCost(d.from), valTo=1/payPrice(d.to);
+  let rb,rq,rv; if(valTo>=valFrom){rb=d.to;rq=d.from;rv=d.give/d.net;} else {rb=d.from;rq=d.to;rv=d.net/d.give;}
+  const sym=c=>c==="THB"?"฿":c;
+  let when=""; try{ when=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Bangkok",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}).format(new Date()); }catch(e){}
+  const rate="Курс: 1 "+sym(rb)+" = "+shareNumTxt(rv,rateDigits(rv),true)+" "+sym(rq)+(when?" ("+when+")":"");
+  const give=shareAmtTxt(d.give,d.from), net=shareAmtTxt(d.net,d.to);
+  const plain="Расчёт обмена валют\nОтдаёте: "+give+"\nПолучаете: "+net+how+"\n"+rate+"\nОкончательный курс подтвердит менеджер\n💹 Открыть в калькуляторе: "+link;
+  const html="<b>Расчёт обмена валют</b><br>Отдаёте: <b>"+give+"</b><br>Получаете: <b>"+net+"</b>"+how+"<br>"+rate+
+    "<br><i>Окончательный курс подтвердит менеджер</i><br><a href=\""+link+"\">💹 Открыть в калькуляторе</a>";
+  return {plain,html};
+}
+function copyRich(html,plain){
+  // 1) contenteditable + execCommand — работает и во встроенном браузере Telegram, копирует с форматированием
+  let ok=false;
+  try{
+    const el=document.createElement("div"); el.contentEditable="true"; el.innerHTML=html;
+    el.style.cssText="position:fixed;left:-9999px;top:0;opacity:0;white-space:pre-wrap";
+    document.body.appendChild(el);
+    const r=document.createRange(); r.selectNodeContents(el); const sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    ok=document.execCommand("copy"); sel.removeAllRanges(); document.body.removeChild(el);
+  }catch(e){}
+  if(ok) return true;
+  // 2) Clipboard API с HTML
+  try{
+    if(navigator.clipboard&&window.ClipboardItem){
+      navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"}),"text/plain":new Blob([plain],{type:"text/plain"})})]).catch(()=>copyText(plain));
+      return true;
+    }
+  }catch(e){}
+  return copyText(plain);
+}
+$("copy").onclick=()=>{
+  const t=calcCopyTexts(); if(!t) return;
+  const b=$("copy"), ok=copyRich(t.html,t.plain);
+  b.textContent= ok ? "✓ Скопировано — вставьте в чат" : "Не удалось скопировать";
+  clearTimeout(b._t); b._t=setTimeout(()=>{ b.textContent="📋 Копировать расчёт"; },2500);
+};
 sync();
 function setFoot(){
   const f=$("foot");
