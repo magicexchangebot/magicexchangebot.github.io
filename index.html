@@ -241,7 +241,7 @@ summary{cursor:pointer;font-weight:600;font-size:14px}
   <section class="ab-sec">
    <h3>Что мы делаем</h3>
    <div class="ab-svc"><i>🏧</i><div><b>Наличные в банкомате без карты</b><span>Без тайского счёта, по QR-коду или по коду снятия. По всему Таиланду.</span></div></div>
-   <div class="ab-svc"><i>🏦</i><div><b>Перевод на тайский счёт</b><span>Без округления до 100 ฿, от 25 000 ฿ — скидка 0,25%.</span></div></div>
+   <div class="ab-svc"><i>🏦</i><div><b>Перевод на тайский счёт</b><span>Без округления до 100 ฿ и выгоднее наличных: до 25 000 ฿ — на 0,5%, от 50 000 ฿ — на 0,25%.</span></div></div>
    <div class="ab-svc"><i>🏨</i><div><b>Оплата отелей и авиабилетов за рубли</b><span>Платите рублями — мы оплачиваем в батах.</span></div></div>
    <div class="ab-svc"><i>🌍</i><div><b>Переводы в любую страну</b><span>На счёт или карту Visa / Mastercard через VISA Direct, Wise, Revolut, SWIFT, PayPal. Выдача через Western Union.</span></div></div>
    <div class="ab-svc"><i>💱</i><div><b>Приём, перевод и обмен валют</b><span>RUB 🇷🇺 USD 🇺🇸 EUR 🇪🇺 UAH 🇺🇦 TRY 🇹🇷 IDR 🇮🇩 INR 🇮🇳 GEL 🇬🇪 ⇄ тайские баты 🇹🇭 — в обе стороны</span></div></div>
@@ -345,13 +345,14 @@ function rules(to,from){
 const factor=(mode,p)=> mode==="sub" ? (1-THB.fee-p)/(1-THB.fee) : 1-p;
 
 // Расчёт: отдаю amount валюты from → сколько to
-function calcBase(from,to,amount){
+// acc=true: перевод бат на счёт — ступень по сумме перевода (с надбавкой ACC_DISC), поэтому лучший курс наступает раньше, чем у наличных
+function calcBase(from,to,amount,acc){
   const U = amount/buyCost(from), price = payPrice(to), r = rules(to,from);
   const t = r.t;
   for(let i=t.length-1;i>=0;i--){
     const [th,p]=t[i];
     let net = U*price*factor(r.mode,p);
-    if(net>=th){
+    if(net+(acc&&to==="THB"?accGap(U,net):0)>=th){
       let tier = `${fmtPct(p)} (от ${fmtNum(th,0)} ${to})`, profit = U - net/price;
       if(r.min && profit<MIN_PROFIT){ // на любой ступени прибыль не меньше минимума
         profit = MIN_PROFIT; net=(U-profit)*price; tier = `мин. ${fmtNum(MIN_PROFIT,1)} USDT`;
@@ -369,23 +370,40 @@ function calcBase(from,to,amount){
 // Наличные кратно 100 ฿: остаток до 64 ฿ — вниз, от 65 ฿ — вверх
 const CASH_UP=65;
 function roundCash(v){const b=Math.floor(v/100)*100;return v-b>=CASH_UP-1e-9?b+100:b;}
-// Скидка за перевод бат на счёт (по сумме к получению)
-const ACC_DISC=[[25000,.0025],[150000,.0015]];   // от 25 000 ฿ — 0,25%, от 150 000 ฿ — 0,15%
+// Перевод бат на счёт всегда выгоднее наличных. ACC_DISC — надбавка за перевод (доля от суммы в батах по bid):
+// до 25 000 ฿ — 0,5%, от 50 000 ฿ — 0,25%, между ними плавно (ровно ~125 ฿), чтобы большая сумма никогда не давала меньше бат.
+const ACC_DISC=[[0,.005],[50000,.0025]];   // формат [[от ฿, доля]] читает бонусный бот
+const ACC_FADE=25000;                       // с этой суммы надбавка 0,5% плавно переходит в 0,25%
+const CASH_GAP=.001;                        // наличные после округления до 100 ฿ всё равно меньше перевода минимум на 0,1%
 function discFor(net){let d=0;for(const [th,v] of ACC_DISC) if(net>=th) d=v;return d;}
+// Надбавка за перевод в батах при выплате net ฿ (U — USDT клиента)
+function accGap(U,net){
+  const lo=ACC_DISC[0][1], hi=ACC_DISC[ACC_DISC.length-1][1], top=ACC_DISC[ACC_DISC.length-1][0], k=U*THB.bid;
+  if(net<ACC_FADE) return k*lo;
+  if(net>=top) return k*hi;
+  return k*hi + (lo-hi)*k*ACC_FADE/net*(top-net)/(top-ACC_FADE);   // от k·lo на 25 000 ฿ до k·hi на 50 000 ฿, итог перевода растёт без провалов
+}
+// Перевод: ступень + скидка, прибыль не ниже минимума. Наличные: перевод минус та же скидка (даже на минимуме прибыли),
+// затем до 100 ฿: до 64 вниз, от 65 вверх — вверх только если прибыль ≥ минимума и наличные меньше перевода хотя бы на CASH_GAP.
 function calc(from,to,amount,cash,noRound){
-  const r=calcBase(from,to,amount);
+  const r=calcBase(from,to,amount,!cash);
   if(r.tooSmall||to!=="THB") return r;
-  if(cash){ // банкоматы выдают от 100 ฿ — округляем до сотни: до 64 вниз, от 65 вверх
-    let net=noRound?r.net:roundCash(r.net);
-    if(!noRound && r.U-net/r.price<MIN_PROFIT-1e-9) net=Math.floor(r.net/100)*100;   // вверх не округляем, если прибыль упадёт ниже минимума
-    if(net<100) return {...r,net:0,tooSmall:true};
-    return {...r,net,profit:r.U-net/r.price,tier:r.tier+(noRound?"":" · округл. до 100 ฿")};
+  const gap=accGap(r.U,r.net), d=gap/(r.U*THB.bid);
+  const cap=Math.max(r.net,(r.U-MIN_PROFIT)*r.price);           // скидка не опускает прибыль ниже минимума
+  const acc=Math.min(r.net+gap,cap);
+  if(!cash){
+    if(acc<=r.net) return r;
+    return {...r,net:acc,profit:r.U-acc/r.price,disc:d,tier:r.tier+` + перевод на счёт ${fmtPct(d)}`};
   }
-  const d=discFor(r.net); if(!d) return r;
-  const cap=(r.U-MIN_PROFIT)*r.price;   // скидка не может опустить прибыль ниже минимума
-  const net=Math.min(r.net + r.U*THB.bid*d, Math.max(r.net,cap));   // скидка уменьшает наценку: bid×(1−fee−p+d)
-  if(net<=r.net) return r;
-  return {...r,net,profit:r.U-net/r.price,disc:d,tier:r.tier+` + скидка за перевод ${fmtPct(d)}`};
+  const raw=acc-gap;                                                // наличные всегда на d хуже перевода
+  if(raw<=0) return {...r,net:0,tooSmall:true};
+  let net=raw;
+  if(!noRound){
+    const up=roundCash(raw);
+    net = (up>raw && (r.U-up/r.price<MIN_PROFIT-1e-9 || up>acc*(1-CASH_GAP))) ? Math.floor(raw/100)*100 : up;
+  }
+  if(net<100) return {...r,net:0,tooSmall:true};
+  return {...r,net,profit:r.U-net/r.price,tier:r.tier+(raw<r.net-1e-9?` − наличные ${fmtPct(d)}`:"")+(noRound?"":" · округл. до 100 ฿")};
 }
 // Обратный расчёт: хочу получить target → сколько отдать (минимальная сумма)
 function calcReverse(from,to,target,cash){
@@ -483,19 +501,16 @@ function update(){
   // подсказка о следующей ступени
   const t=res.r.t, nx=res.idx+1;
   let next = nx<t.length ? t[nx][0] : Infinity;
-  const d0=ACC_DISC[0][0]; if(to==="THB" && !st.cash && net<d0 && d0<next) next=d0;
   if(next<Infinity){hint.textContent=`От ${fmtAmt(next,to)} к получению курс выгоднее`; hint.hidden=false;}
   if(from==="THB"){note.textContent="Способ передачи бат обсудим в переписке перед обменом."; note.hidden=false;}
   if(st.cash){
-    const d0p=`от ${fmtNum(ACC_DISC[0][0],0)} ฿ — скидка ${fmtPct(ACC_DISC[0][1])}`;
-    const fallback=`Переводом на счёт ${d0p}`;
-    const soft=`Переводом на счёт получите немного больше: без округления до 100 ฿, а ${d0p}`;
-    if(st.mode==="give"){ const alt=calc(from,to,give,false), diff=alt.net-net;
-      hint2.textContent = diff<1 ? fallback : alt.disc ? `Переводом на счёт получите на ${fmtAmt(diff,to)} больше (скидка ${fmtPct(alt.disc)})` : soft;
-    } else { const g2=calcReverse(from,to,parse($("amtTo").value),false), diff=give-g2, d2=calc(from,to,g2,false).disc;
-      hint2.textContent = diff<Math.pow(10,-CUR[from].dec) ? fallback : d2 ? `Переводом на счёт нужно отдать на ${fmtAmt(diff,from)} меньше (скидка ${fmtPct(d2)})` : soft; }
+    const pc=d=>d?` (+${fmtPct(Math.round(d*10000)/10000)})`:"";
+    if(st.mode==="give"){ const A=calc(from,to,give,false), diff=A.net-net;
+      hint2.textContent=`Переводом на счёт получите на ${fmtAmt(diff,to)} больше${pc(A.disc)}`;
+    } else { const g2=calcReverse(from,to,st.wantR,false), diff=Math.max(give-g2,Math.pow(10,-CUR[from].dec));
+      hint2.textContent=`Переводом на счёт нужно отдать на ${fmtAmt(diff,from)} меньше${pc(calc(from,to,g2,false).disc)}`; }
     hint2.hidden=false;
-    if(to==="THB" && net<ACC_DISC[0][0]) hint.hidden=true; // про 25 000 ฿ уже сказано в строке о переводе на счёт
+    if(to==="THB" && net<25000) hint.hidden=true;   // при наличных — одна строка, как раньше
   }
   $("promo").hidden = hint.hidden && hint2.hidden;
   // проверка
