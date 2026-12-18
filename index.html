@@ -475,10 +475,10 @@ function update(){
   const note=$("note"), hint=$("hint"), hint2=$("hint2");
   note.hidden=true; hint.hidden=true; hint2.hidden=true; $("promo").hidden=true;
   if(!quotesFresh()){
-    if(QUOTES_LIVE && QUOTES_STATE==="ok"){ QUOTES_STATE="stale"; setFoot(); }
+    if(QUOTES_LIVE && QUOTES_STATE==="ok"){ QUOTES_STATE="stale"; setFoot(); setTimeout(refreshQuotes,0); }
     $("big").textContent="—";
-    $("rate").textContent = QUOTES_STATE==="loading" ? "Загружаю актуальные курсы…" : "Актуальный курс сейчас недоступен";
-    if(QUOTES_STATE!=="loading"){ note.textContent="Напишите менеджеру — он назовёт точный курс на сейчас."; note.hidden=false; }
+    $("rate").textContent = QUOTES_STATE==="loading" ? "Загружаю актуальные курсы…" : QUOTES_STATE==="refresh" ? "Обновляю курсы, это займёт до пары минут…" : "Актуальный курс сейчас недоступен";
+    if(QUOTES_STATE!=="loading" && QUOTES_STATE!=="refresh"){ note.textContent="Напишите менеджеру — он назовёт точный курс на сейчас."; note.hidden=false; }
     if(st.mode==="give") $("amtTo").value=""; else $("amtFrom").value="";
     $("check").innerHTML=""; setCta(null); return;
   }
@@ -671,6 +671,7 @@ function setFoot(){
     const t=QUOTES_TIME.toLocaleString("ru-RU",{timeZone:"Asia/Bangkok",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"});
     f.textContent="Курсы обновлены "+t+" (время Таиланда). Окончательный курс подтвердит менеджер.";
   } else if(QUOTES_STATE==="loading") f.textContent="Загружаю актуальные курсы…";
+  else if(QUOTES_STATE==="refresh") f.textContent="Курсы устарели — обновляю, это займёт до пары минут…";
   else f.textContent="Актуальные курсы сейчас недоступны, расчёт временно отключён. Попробуйте чуть позже или напишите менеджеру.";
 }
 function applyQuotes(q){
@@ -695,11 +696,25 @@ function applyQuotes(q){
   QUOTES_TIME=upd; QUOTES_LIVE=true;
   return true;
 }
+// Если у бота курсы старше 75 минут (Google мог остановить его расписание) — просим бота пересчитать их сейчас (?refresh=1).
+const QUOTES_REFRESH_AGE = 75*60*1000;
+let REFRESHING=false;
+function quotesAgeMs(q){ const t=q&&q.updated?new Date(q.updated).getTime():0; return t>0?Date.now()-t:Infinity; }
+function quotesFail(){ if(!quotesFresh()){ QUOTES_LIVE=false; THB=null; QUOTES_STATE="fail"; } }
+function refreshQuotes(){
+  if(REFRESHING) return; REFRESHING=true;
+  if(!quotesFresh()){ QUOTES_STATE="refresh"; setFoot(); sync(); }
+  const ctl=window.AbortController?new AbortController():null; const tm=setTimeout(()=>{ if(ctl) ctl.abort(); },290000);
+  fetch(QUOTES_URL+"?refresh=1",{cache:"no-store",signal:ctl?ctl.signal:undefined}).then(r=>r.json()).then(q=>{
+    if(applyQuotes(q)) QUOTES_STATE="ok"; else quotesFail();
+  }).catch(quotesFail)
+    .finally(()=>{ clearTimeout(tm); REFRESHING=false; setFoot(); sync(); });
+}
 function loadQuotes(){
   fetch(QUOTES_URL,{cache:"no-store"}).then(r=>r.json()).then(q=>{
-    if(applyQuotes(q)) QUOTES_STATE="ok";
-    else { QUOTES_LIVE=false; THB=null; QUOTES_STATE="fail"; }
-  }).catch(()=>{ QUOTES_LIVE=false; THB=null; QUOTES_STATE="fail"; })
+    if(applyQuotes(q)) QUOTES_STATE="ok"; else quotesFail();
+    if(q && q.updated && quotesAgeMs(q)>=QUOTES_REFRESH_AGE) refreshQuotes();
+  }).catch(quotesFail)
     .finally(()=>{ setFoot(); sync(); });
 }
 loadQuotes();
