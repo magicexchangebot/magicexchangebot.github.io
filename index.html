@@ -297,7 +297,7 @@ let THB = null;                        // {bid, fee, ex}: лучшая цена 
 let BUY = {}, PAY = {};
 let QUOTES_TIME = null, QUOTES_LIVE = false, QUOTES_STATE = "loading";
 function quotesFresh(){ return QUOTES_LIVE && THB && QUOTES_TIME && (Date.now()-QUOTES_TIME.getTime()) < QUOTES_MAX_AGE; }
-const MIN_PROFIT = 14.5; // минимальная прибыль со сделки, USDT — на всех ступенях, после скидки и округления
+const MIN_PROFIT = 13; // минимальная прибыль со сделки, USDT — на всех ступенях, после скидки и округления
 
 const CUR = {
   RUB:{name:"Рубль",flag:"🇷🇺",dec:0}, UAH:{name:"Гривна",flag:"🇺🇦",dec:2},
@@ -395,7 +395,7 @@ function calc(from,to,amount,cash,noRound){
     if(acc<=r.net) return r;
     return {...r,net:acc,profit:r.U-acc/r.price,disc:d,tier:r.tier+` + перевод на счёт ${fmtPct(d)}`};
   }
-  const raw=acc-gap;                                                // наличные всегда на d хуже перевода
+  const raw=r.net;                                                  // наличные — по ступени (как в посте канала); на минимуме прибыли надбавку за наличные не берём
   if(raw<=0) return {...r,net:0,tooSmall:true};
   let net=raw;
   if(!noRound){
@@ -506,10 +506,9 @@ function update(){
   if(st.cash){
     const pc=d=>d?` (+${fmtPct(Math.round(d*10000)/10000)})`:"";
     if(st.mode==="give"){ const A=calc(from,to,give,false), diff=A.net-net;
-      hint2.textContent=`Переводом на счёт получите на ${fmtAmt(diff,to)} больше${pc(A.disc)}`;
-    } else { const g2=calcReverse(from,to,st.wantR,false), diff=Math.max(give-g2,Math.pow(10,-CUR[from].dec));
-      hint2.textContent=`Переводом на счёт нужно отдать на ${fmtAmt(diff,from)} меньше${pc(calc(from,to,g2,false).disc)}`; }
-    hint2.hidden=false;
+      hint2.textContent=`Переводом на счёт получите на ${fmtAmt(diff,to)} больше${pc(A.disc)}`; hint2.hidden=diff<1;
+    } else { const g2=calcReverse(from,to,st.wantR,false), diff=give-g2;
+      hint2.textContent=`Переводом на счёт нужно отдать на ${fmtAmt(diff,from)} меньше${pc(calc(from,to,g2,false).disc)}`; hint2.hidden=diff<Math.pow(10,-CUR[from].dec); }   // на минимуме прибыли наличные = перевод — подсказку не показываем
     if(to==="THB" && net<25000) hint.hidden=true;   // при наличных — одна строка, как раньше
   }
   $("promo").hidden = hint.hidden && hint2.hidden;
