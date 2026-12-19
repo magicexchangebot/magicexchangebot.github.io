@@ -678,6 +678,7 @@ function applyQuotes(q){
   if(!q || !q.thb || !q.cur || !q.updated) return false;
   const upd=new Date(q.updated);
   if(!(upd.getTime()>0) || Date.now()-upd.getTime()>=QUOTES_MAX_AGE) return false;   // устаревшие котировки не берём
+  if(quotesFresh() && upd.getTime()<=QUOTES_TIME.getTime()) return true;              // уже есть такие же или новее
   const bid=Number(q.thb.bid), ask=Number(q.thb.ask), fee=Number(q.thb.fee)/100;
   const askFee=(q.thb.askFee!=null ? Number(q.thb.askFee) : Number(q.thb.fee))/100;
   if(!(bid>0 && ask>0 && fee>=0 && askFee>=0)) return false;   // биржи продажи и покупки могут быть разными
@@ -694,6 +695,7 @@ function applyQuotes(q){
   if(!FROM_LIST.includes(st.from)) st.from=FROM_LIST.includes("RUB")?"RUB":"USDT";
   if(!TO_LIST.includes(st.to)) st.to="THB";
   QUOTES_TIME=upd; QUOTES_LIVE=true;
+  try{ localStorage.setItem("meQuotes",JSON.stringify(q)); }catch(e){}
   return true;
 }
 // Если у бота курсы старше 75 минут (Google мог остановить его расписание) — просим бота пересчитать их сейчас (?refresh=1).
@@ -717,6 +719,13 @@ function loadQuotes(){
   }).catch(quotesFail)
     .finally(()=>{ setFoot(); sync(); });
 }
+// Быстрый старт: 1) курс, запомненный на этом телефоне; 2) файл курсов на GitHub (бот обновляет его каждый час) —
+// оба мгновенно; 3) уточнение у бота (Google, 2–10 с) — в фоне, клиент в это время уже считает.
+const QUOTES_STATIC_URL = "https://raw.githubusercontent.com/magicexchangebot/magicexchangebot.github.io/quotes/quotes.json";
+try{ const c=JSON.parse(localStorage.getItem("meQuotes")||"null"); if(c && applyQuotes(c)){ QUOTES_STATE="ok"; setFoot(); sync(); } }catch(e){}
+fetch(QUOTES_STATIC_URL+"?t="+Math.floor(Date.now()/60000),{cache:"no-store"}).then(r=>r.json()).then(q=>{
+  if(applyQuotes(q)){ QUOTES_STATE="ok"; setFoot(); sync(); }
+}).catch(()=>{});
 loadQuotes();
 setInterval(loadQuotes, 10*60*1000);   // пока калькулятор открыт — подтягиваем свежие курсы каждые 10 минут
 </script>
