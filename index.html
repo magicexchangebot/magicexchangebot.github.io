@@ -297,6 +297,7 @@ let THB = null;                        // {bid, fee, ex}: лучшая цена 
 let BUY = {}, PAY = {};
 let QUOTES_TIME = null, QUOTES_LIVE = false, QUOTES_STATE = "loading";
 function quotesFresh(){ return QUOTES_LIVE && THB && QUOTES_TIME && (Date.now()-QUOTES_TIME.getTime()) < QUOTES_MAX_AGE; }
+const KRAKEN_FEE = .0025; // комиссия Kraken для EUR (та же, что в боте)
 const MIN_PROFIT = 13; // минимальная прибыль со сделки, USDT — на всех ступенях, после скидки и округления
 
 const CUR = {
@@ -306,9 +307,9 @@ const CUR = {
   THB:{name:"Бат",flag:"🇹🇭",dec:0},   USDT:{name:"Tether",flag:"",dec:2}
 };
 const ALL_FROM = ["RUB","UAH","TRY","GEL","IDR","EUR","THB","USDT"];
-const ALL_TO   = ["THB","RUB","UAH","TRY","GEL","IDR","USDT"];
+const ALL_TO   = ["THB","RUB","UAH","TRY","GEL","IDR","EUR","USDT"];
 let FROM_LIST = ALL_FROM.slice();
-let TO_LIST   = ALL_TO.slice(); // евро пока не выплачиваем
+let TO_LIST   = ALL_TO.slice();
 
 // Шаг 1: сколько X стоит 1 USDT (себестоимость покупки USDT)
 function buyCost(c){
@@ -337,6 +338,7 @@ function rules(to,from){
     case "TRY": return {mode:"mult",min:true, t:[[5000,.05],[15000,.04],[50000,.035],[100000,.03],[150000,.025]]};
     case "GEL": return {mode:"mult",min:true, t:[[500,.045],[1000,.04],[2500,.035],[5000,.03]]};
     case "IDR": return {mode:"mult",min:true, t:[[6e6,.04],[15e6,.035],[30e6,.03],[60e6,.025]]};
+    case "EUR": return {mode:"mult",min:true, t:[[0,.045],[1300,.0375]]};
     case "USDT":return {mode:"mult",min:true, t:[[350,.04],[1000,.035],[1500,.03],[3000,.025]]};
     case "THB": return {mode:"sub", min:true, t:THB_GRIDS[from]||THB_GRIDS.def};
   }
@@ -687,6 +689,7 @@ function applyQuotes(q){
   if(c.RUB && c.RUB.cbr>0) pay.RUB=Number(c.RUB.cbr);
   if(c.UAH && c.UAH.pay>0) pay.UAH=Number(c.UAH.pay);
   ["TRY","IDR","GEL"].forEach(k=>{ if(buy[k]) pay[k]=buy[k]; });
+  if(buy.EUR) pay.EUR=buy.EUR/(1+KRAKEN_FEE)*(1-KRAKEN_FEE);   // бот отдаёт середину Kraken + комиссия; на выплату — середина − комиссия
   BUY=buy; PAY=pay;
   if(q.tiers) Object.keys(q.tiers).forEach(k=>{ if(q.tiers[k] && q.tiers[k].length) THB_GRIDS[k]=q.tiers[k]; });
   FROM_LIST=ALL_FROM.filter(k=>k==="THB"||k==="USDT"||BUY[k]>0);
