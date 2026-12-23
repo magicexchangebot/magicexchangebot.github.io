@@ -304,10 +304,11 @@ const CUR = {
   RUB:{name:"Рубль",flag:"🇷🇺",dec:0}, UAH:{name:"Гривна",flag:"🇺🇦",dec:2},
   TRY:{name:"Лира",flag:"🇹🇷",dec:2},  GEL:{name:"Лари",flag:"🇬🇪",dec:2},
   IDR:{name:"Рупия",flag:"🇮🇩",dec:0}, EUR:{name:"Евро",flag:"🇪🇺",dec:2},
+  INR:{name:"Индийская рупия",flag:"🇮🇳",dec:0},
   THB:{name:"Бат",flag:"🇹🇭",dec:0},   USDT:{name:"Tether",flag:"",dec:2}
 };
 const ALL_FROM = ["RUB","UAH","TRY","GEL","IDR","EUR","THB","USDT"];
-const ALL_TO   = ["THB","RUB","UAH","TRY","GEL","IDR","EUR","USDT"];
+const ALL_TO   = ["THB","RUB","UAH","TRY","GEL","IDR","INR","EUR","USDT"];   // INR — только выплата
 let FROM_LIST = ALL_FROM.slice();
 let TO_LIST   = ALL_TO.slice();
 
@@ -338,6 +339,10 @@ function rules(to,from){
     case "TRY": return {mode:"mult",min:true, t:[[5000,.05],[15000,.04],[50000,.035],[100000,.03],[150000,.025]]};
     case "GEL": return {mode:"mult",min:true, t:[[500,.045],[1000,.04],[2500,.035],[5000,.03]]};
     case "IDR": return {mode:"mult",min:true, t:[[6e6,.04],[15e6,.035],[30e6,.03],[60e6,.025]]};
+    case "INR": { // наценки как у RUB → THB: пороги в батах пересчитаны в рупии по текущему курсу, до 1000 ₹
+      const k=PAY.INR/payPrice("THB");
+      return {mode:"mult",min:true, t:THB_GRIDS.RUB.map(([th,p])=>[Math.round(th*k/1000)*1000,p])};
+    }
     case "EUR": return {mode:"mult",min:true, t:[[0,.045],[1300,.0375]]};
     case "USDT":return {mode:"mult",min:true, t:[[350,.04],[1000,.035],[1500,.03],[3000,.025]]};
     case "THB": return {mode:"sub", min:true, t:THB_GRIDS[from]||THB_GRIDS.def};
@@ -545,7 +550,7 @@ $("w-cash").onclick=()=>{st.cash=true;st.to="THB";if(st.from==="THB")st.from="RU
 $("from").onchange=e=>{st.from=e.target.value;sync()};
 $("to").onchange=e=>{st.to=e.target.value;sync()};
 $("swap").onclick=()=>{ if(st.cash) return; const f=st.from,t=st.to;
-  if(!TO_LIST.includes(f)) return; st.from=t; st.to=f; sync(); };
+  if(!TO_LIST.includes(f)||!FROM_LIST.includes(t)) return; st.from=t; st.to=f; sync(); };
 $("amtFrom").addEventListener("input",()=>{if(st.mode!=="give"){st.mode="give";sync();}else update();});
 function snapCashSilent(){
   if(!(st.cash && st.to==="THB")) return;
@@ -689,6 +694,7 @@ function applyQuotes(q){
   if(c.RUB && c.RUB.cbr>0) pay.RUB=Number(c.RUB.cbr);
   if(c.UAH && c.UAH.pay>0) pay.UAH=Number(c.UAH.pay);
   ["TRY","IDR","GEL"].forEach(k=>{ if(buy[k]) pay[k]=buy[k]; });
+  if(c.INR && c.INR.pay>0) pay.INR=Number(c.INR.pay);   // курс Google USD/INR
   if(buy.EUR) pay.EUR=buy.EUR/(1+KRAKEN_FEE)*(1-KRAKEN_FEE);   // бот отдаёт середину Kraken + комиссия; на выплату — середина − комиссия
   BUY=buy; PAY=pay;
   if(q.tiers) Object.keys(q.tiers).forEach(k=>{ if(q.tiers[k] && q.tiers[k].length) THB_GRIDS[k]=q.tiers[k]; });
