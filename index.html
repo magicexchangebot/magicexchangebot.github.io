@@ -332,7 +332,10 @@ let THB_GRIDS = {
   EUR:[[10000,.045],[50000,.0375]], UAH:[[10000,.045],[50000,.0375]], TRY:[[10000,.045],[50000,.0375]],
   def:[[10000,.04],[50000,.035]]
 };
-function rules(to,from){
+// Наличные USDT → THB: от 100 000 ฿ наценка 3%, от 150 000 ฿ — 2,5%. Остальные ступени и перевод на счёт — с листа «Курсы»
+const CASH_USDT=[[100000,.03],[150000,.025]];
+const cashGrid=t=>t.filter(([th])=>th<CASH_USDT[0][0]).concat(CASH_USDT);
+function rules(to,from,acc){
   switch(to){
     case "RUB": return {mode:"mult",min:false,t:[[0,.05],[10000,.035],[50000,.03],[100000,.025],[150000,.02]]};
     case "UAH": return {mode:"mult",min:true, t:[[0,.045],[15000,.04],[50000,.035]]};
@@ -345,7 +348,7 @@ function rules(to,from){
     }
     case "EUR": return {mode:"mult",min:true, t:[[0,.045],[1300,.0375]]};
     case "USDT":return {mode:"mult",min:true, t:[[350,.04],[1000,.035],[1500,.03],[3000,.025]]};
-    case "THB": return {mode:"sub", min:true, t:THB_GRIDS[from]||THB_GRIDS.def};
+    case "THB": return {mode:"sub", min:true, t:from==="USDT"&&!acc ? cashGrid(THB_GRIDS.USDT) : THB_GRIDS[from]||THB_GRIDS.def};
   }
 }
 // payPrice("THB") уже включает комиссию: bid×(1−fee). Множитель доводит итог до bid×(1−fee−p)
@@ -354,7 +357,7 @@ const factor=(mode,p)=> mode==="sub" ? (1-THB.fee-p)/(1-THB.fee) : 1-p;
 // Расчёт: отдаю amount валюты from → сколько to
 // acc=true: перевод бат на счёт — ступень по сумме перевода (с надбавкой ACC_DISC), поэтому лучший курс наступает раньше, чем у наличных
 function calcBase(from,to,amount,acc){
-  const U = amount/buyCost(from), price = payPrice(to), r = rules(to,from);
+  const U = amount/buyCost(from), price = payPrice(to), r = rules(to,from,acc);
   const t = r.t;
   for(let i=t.length-1;i>=0;i--){
     const [th,p]=t[i];
