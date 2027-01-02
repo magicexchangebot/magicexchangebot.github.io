@@ -534,12 +534,25 @@ function update(){
   setCta({give,from,net,to});
 }
 let reqText="";
+// Реклама iMe: к ссылке добавляется метка __imeads_<32 знака>. Помним её 30 дней и отмечаем источник в заявке.
+const AD_TAG=/__imeads_[0-9a-f]{32}$/i;
+const fromAd=(function(){
+  const KEY="meAd", DAY=864e5, c=[];
+  try{ const tg=window.Telegram&&window.Telegram.WebApp; c.push(tg&&tg.initDataUnsafe&&tg.initDataUnsafe.start_param); }catch(e){}
+  try{ c.push(new URLSearchParams(location.hash.slice(1)).get("tgWebAppStartParam")); }catch(e){}
+  try{ const u=new URLSearchParams(location.search); c.push(u.get("startapp"),u.get("tgWebAppStartParam")); }catch(e){}
+  const hit=c.some(x=>AD_TAG.test(x||""));
+  try{
+    if(hit){ localStorage.setItem(KEY,String(Date.now())); return true; }
+    const t=+localStorage.getItem(KEY); return t>0 && Date.now()-t<30*DAY;
+  }catch(e){ return hit; }
+})();
 let lastCalc=null;
 function setCta(d){
   lastCalc=d; $("shares").hidden=!d;
   if(!d){reqText="";$("cta").href="https://t.me/goahouserent";return;}
   const how = st.cash ? "наличными 💵" : d.to==="THB" ? "переводом на счёт 🏦" : "переводом 🏦";
-  reqText=`Здравствуйте! Хочу обменять ${fmtAmt(d.give,d.from)} → ${fmtAmt(d.net,d.to)}.\nПолучить ${d.to} — ${how}.\nРасчёт из калькулятора Magic Exchange.`;
+  reqText=`Здравствуйте! Хочу обменять ${fmtAmt(d.give,d.from)} → ${fmtAmt(d.net,d.to)}.\nПолучить ${d.to} — ${how}.\nРасчёт из калькулятора Magic Exchange.${fromAd?"\nИсточник: реклама.":""}`;
   $("cta").href="https://t.me/goahouserent?text="+encodeURIComponent(reqText);
   $("mgr").href=$("cta").href;
 }
@@ -587,7 +600,7 @@ function applyShared(p){
   let p=null;
   try{ const tg=window.Telegram&&window.Telegram.WebApp; p=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.start_param; }catch(e){}
   if(!p){ try{ const u=new URLSearchParams(location.search); p=u.get("startapp")||u.get("tgWebAppStartParam")||u.get("calc"); }catch(e){} }
-  if(p) applyShared(p);
+  if(p) applyShared(p.replace(AD_TAG,""));
 })();
 // Старый способ: ссылка через t.me/share/url (большая карточка). Запасной — если бот не подготовил сообщение.
 function shareLink(){
