@@ -632,6 +632,8 @@ function shareAmtTxt(v,c){ return c==="THB" ? shareNumTxt(Math.round(v),0)+" ฿
 function calcCopyTexts(){
   const d=lastCalc; if(!d) return null;
   const link=APP_LINK+"?startapp="+sharePayload();
+  // tg:// вместо t.me — чтобы Telegram не прикреплял карточку приложения при вставке (02.01)
+  const tgLink="tg://resolve?domain=MagicExchangeAppBot&amp;appname=calc&amp;startapp="+sharePayload();
   const how = st.cash ? " наличными" : d.to==="THB" ? " переводом на счёт" : " переводом";
   const valFrom=1/buyCost(d.from), valTo=1/payPrice(d.to);
   let rb,rq,rv; if(valTo>=valFrom){rb=d.to;rq=d.from;rv=d.give/d.net;} else {rb=d.from;rq=d.to;rv=d.net/d.give;}
@@ -641,7 +643,7 @@ function calcCopyTexts(){
   const give=shareAmtTxt(d.give,d.from), net=shareAmtTxt(d.net,d.to);
   const plain="Расчёт обмена валют\nОтдаёте: "+give+"\nПолучаете: "+net+how+"\n"+rate+"\nОкончательный курс подтвердит менеджер\n💹 Открыть в калькуляторе: "+link;
   const html="<b>Расчёт обмена валют</b><br>Отдаёте: <b>"+give+"</b><br>Получаете: <b>"+net+"</b>"+how+"<br>"+rate+
-    "<br><i>Окончательный курс подтвердит менеджер</i><br><a href=\""+link+"\">💹 Открыть в калькуляторе</a>";
+    "<br><i>Окончательный курс подтвердит менеджер</i><br><a href=\""+tgLink+"\">💹 Открыть в калькуляторе</a>";
   return {plain,html};
 }
 function copyRich(html,plain){
